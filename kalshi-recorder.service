@@ -1,0 +1,18 @@
+[Unit]
+Description=Kalshi KXBTC15M Data Recorder
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/AWS-WORKER-V2
+EnvironmentFile=/home/ubuntu/AWS-WORKER-V2/.env
+ExecStart=/home/ubuntu/venv/bin/python recorder.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

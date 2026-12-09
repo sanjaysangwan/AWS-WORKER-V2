@@ -1,0 +1,5 @@
+requests>=2.32
+websockets>=14.0
+cryptography>=43.0
+pyarrow>=18.0
+python-dotenv>=1.0
