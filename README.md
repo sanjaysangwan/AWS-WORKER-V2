@@ -15,6 +15,8 @@ cp .env.example .env
 ```
 
 Place your PEM at the path specified in `.env` (recommended: `/home/ubuntu/secrets/kalshi.pem`, mode 600).
+Startup refuses `KALSHI_API_KEY_ID` when it is empty, `your-key-id-here`, or begins with `CHANGE_ME`,
+and refuses a missing or empty PEM. The message names the problem and does not print the key id.
 
 ## Run with systemd
 

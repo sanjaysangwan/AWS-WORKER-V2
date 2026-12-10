@@ -15,7 +15,7 @@ import requests
 import websockets
 from dotenv import load_dotenv
 
-from auth import load_private_key, sign_headers
+from auth import load_private_key, require_credentials, sign_headers
 from orderbook import Orderbook
 from writer import DailyParquetWriter
 
@@ -609,8 +609,10 @@ class Recorder:
 def main():
     load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    key = load_private_key(os.environ["KALSHI_PEM_PATH"])
-    key_id = os.environ["KALSHI_API_KEY_ID"]
+    key_id = os.getenv("KALSHI_API_KEY_ID", "")
+    pem_path = os.getenv("KALSHI_PEM_PATH", "")
+    require_credentials(key_id, pem_path)
+    key = load_private_key(pem_path)
     data_dir = os.getenv("DATA_DIR", "./data")
     writers = {name: DailyParquetWriter(data_dir, name, schema) for name, schema in SCHEMAS.items()}
     poll_interval = float(os.getenv("MARKET_POLL_SECONDS", "2"))
