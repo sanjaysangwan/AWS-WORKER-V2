@@ -68,6 +68,11 @@ depth levels, the WebSocket connection ID, subscription ID, and sequence number,
 `settlement_ts` and `settlement_value` on `markets`.
 Exchange timestamps and sequence numbers are null when the feed omits them.
 
+Partitions stay on disk until `DATA_RETENTION_DAYS` is set. The default is `0`, which
+deletes nothing. A positive value deletes `date=YYYY-MM-DD` directories under `bbo`,
+`trades`, `orderbook`, and `markets` once that UTC date is older than the given number
+of days. The check runs at startup and then about once an hour.
+
 Use Python 3.12 to match GitHub Actions. Run the smoke tests with
 `python -m unittest discover -s tests -v`. Tests use a simulated WebSocket and real
 Parquet files and require no Kalshi credentials.

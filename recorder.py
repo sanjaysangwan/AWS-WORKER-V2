@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 
 from auth import load_private_key, require_credentials, sign_headers
 from orderbook import Orderbook
-from writer import DailyParquetWriter
+from writer import DailyParquetWriter, prune_partitions
 
 
 REST = "https://api.elections.kalshi.com/trade-api/v2"
@@ -311,13 +311,15 @@ class Feed:
 
 class Recorder:
     def __init__(self, series, writers, poll_interval=2, flush_interval=5,
-                 settlement_interval=15, lookback_hours=168):
+                 settlement_interval=15, lookback_hours=168, retention_days=0):
         self.series = series
         self.writers = writers
         self.poll_interval = poll_interval
         self.flush_interval = flush_interval
         self.settlement_interval = settlement_interval
         self.lookback_hours = lookback_hours
+        self.retention_days = retention_days
+        self.last_prune = 0.0
         self.desired = set()
         self.pending_results = {}
         self.metadata = {}
@@ -532,10 +534,26 @@ class Recorder:
         for writer in self.writers.values():
             writer.flush()
 
+    def prune(self, now=None):
+        if self.retention_days <= 0:
+            return []
+        root = self.writers["markets"].base_dir.parent
+        removed = prune_partitions(root, self.retention_days, now)
+        if removed:
+            LOG.info("pruned %s partitions older than %s days", len(removed), self.retention_days)
+        return removed
+
     async def flush_loop(self):
         while True:
             await asyncio.sleep(self.flush_interval)
             self.flush()
+            if self.retention_days > 0 and time.monotonic() - self.last_prune >= 3600:
+                self.last_prune = time.monotonic()
+                try:
+                    self.prune()
+                except Exception:
+                    if self.log_failure("prune"):
+                        LOG.exception("partition prune failed")
 
     async def consume(self, socket):
         feed = Feed(socket, self.writers, self.desired)
@@ -588,6 +606,10 @@ class Recorder:
             loop.add_signal_handler(sig, stop.set)
         self.seed_unsettled()
         try:
+            self.prune()
+        except Exception:
+            LOG.exception("partition prune failed")
+        try:
             async with asyncio.TaskGroup() as group:
                 tasks = [
                     group.create_task(self.discover_loop("open")),
@@ -618,13 +640,16 @@ def main():
     poll_interval = float(os.getenv("MARKET_POLL_SECONDS", "2"))
     flush_interval = float(os.getenv("FLUSH_SECONDS", "5"))
     lookback_hours = float(os.getenv("SETTLEMENT_LOOKBACK_HOURS", "168"))
+    retention_days = float(os.getenv("DATA_RETENTION_DAYS", "0"))
     if not 0 < poll_interval or not 0 < flush_interval:
         raise ValueError("MARKET_POLL_SECONDS and FLUSH_SECONDS must be positive")
     if lookback_hours < 0 or lookback_hours != lookback_hours or lookback_hours == float("inf"):
         raise SystemExit("SETTLEMENT_LOOKBACK_HOURS must be a finite number >= 0")
+    if retention_days < 0 or retention_days != retention_days or retention_days == float("inf"):
+        raise SystemExit("DATA_RETENTION_DAYS must be a finite number >= 0")
     recorder = Recorder(
         os.getenv("SERIES", "KXBTC15M"), writers, poll_interval, flush_interval,
-        lookback_hours=lookback_hours,
+        lookback_hours=lookback_hours, retention_days=retention_days,
     )
     asyncio.run(recorder.run(key, key_id))
 
