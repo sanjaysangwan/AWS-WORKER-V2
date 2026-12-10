@@ -14,7 +14,6 @@ import pyarrow.parquet as pq
 import requests
 import websockets
 from dotenv import load_dotenv
-from websockets.exceptions import WebSocketException
 
 from auth import load_private_key, sign_headers
 from orderbook import Orderbook
@@ -131,6 +130,13 @@ def get_market(ticker):
     if not isinstance(market, dict):
         raise requests.RequestException(f"market response missing market for {ticker}")
     return market
+
+
+def plan_reconnect(delay, elapsed, *, reset_after=30, initial=1, cap=30):
+    """Return (sleep_seconds, next_delay). A connection that stayed up resets the backoff."""
+    if elapsed >= reset_after:
+        return initial, initial
+    return delay, min(max(delay, initial) * 2, cap)
 
 
 def unsettled_tickers(markets_dir, lookback_hours, now=None):
@@ -560,14 +566,20 @@ class Recorder:
                 feed.record(message, received)
 
     async def connect(self, key, key_id):
+        delay = 1
         while True:
+            started = time.monotonic()
             try:
                 headers = sign_headers(key, key_id, "GET", WS_PATH)
                 async with websockets.connect(WS, additional_headers=headers) as socket:
                     await self.consume(socket)
-            except (FeedError, WebSocketException, OSError, TimeoutError):
-                LOG.exception("WebSocket interrupted; reconnecting with fresh subscriptions")
-                await asyncio.sleep(1)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                if self.log_failure("websocket"):
+                    LOG.exception("WebSocket interrupted; reconnecting with fresh subscriptions")
+            sleep_for, delay = plan_reconnect(delay, time.monotonic() - started)
+            await asyncio.sleep(sleep_for)
 
     async def run(self, key, key_id):
         stop = asyncio.Event()

@@ -36,8 +36,10 @@ book and is queued for a settlement read, and a close moved into the future subs
 again. REST discovery runs every `MARKET_POLL_SECONDS` (default 2) for `open` and
 `unopened` markets, including unopened contracts whose scheduled open is within one
 minute, and every 15 seconds for `closed` and `paused`. If the order-book stream has a
-sequence gap, the recorder reconnects and rebuilds from fresh snapshots. Events that
-arrive while disconnected can be missed.
+sequence gap, or a frame cannot be parsed, the recorder reconnects and rebuilds from
+fresh snapshots. Reconnects wait 1 second, then 2, 4, and so on up to 30 seconds, and
+that wait resets after a socket has stayed up for 30 seconds. Events that arrive while
+disconnected can be missed.
 
 Kalshi's REST `status` is `initialized`, `active`, `inactive`, `closed`, `determined`,
 `disputed`, `amended`, or `finalized`. `settled` is not one of those values. It is only
