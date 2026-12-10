@@ -19,6 +19,7 @@ button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:9px
 button:disabled { background:#62736d; cursor:default; }
 .muted { color:#48615d; }
 .problem { color:#9a381e; }
+progress { width:100%; height:12px; accent-color:#14604f; }
 </style>
 </head>
 <body>
@@ -44,6 +45,8 @@ button:disabled { background:#62736d; cursor:default; }
 <h2>Local Parquet backup</h2>
 <p id="destination" class="muted"></p>
 <p id="copy-status" role="status"></p>
+<progress id="copy-progress" aria-label="Current file progress" max="100" hidden></progress>
+<p id="copy-detail" class="muted"></p>
 <button id="copy" type="button" disabled>Copy new files</button>
 </section>
 </main>
@@ -62,6 +65,38 @@ function age(timestamp, now) {
     return Math.floor(seconds / 3600) + " hr " + Math.floor(seconds / 60) % 60 + " min ago";
 }
 
+let canCopy = false;
+let copyTimer;
+
+function updateCopy(copy) {
+    set("copy-status", copy.message);
+    const progress = byId("copy-progress");
+    progress.hidden = !copy.running;
+    if (copy.percent == null) progress.removeAttribute("value");
+    else progress.value = copy.percent;
+    let detail = "";
+    if (copy.running) {
+        const elapsed = Math.floor(Math.max(0, Date.now() - copy.startedAt) / 1000);
+        const duration = elapsed < 60 ? elapsed + "s" :
+            Math.floor(elapsed / 60) + "m " + elapsed % 60 + "s";
+        detail = copy.files.toLocaleString() + " files copied · " + duration;
+        if (copy.percent != null) detail += " · Current file " + copy.percent + "%";
+    }
+    set("copy-detail", detail);
+    byId("copy").disabled = copy.running || !canCopy;
+    clearTimeout(copyTimer);
+    if (copy.running) copyTimer = setTimeout(pollCopy, 1000);
+}
+
+async function pollCopy() {
+    try {
+        updateCopy(await (await fetch("/api/copy")).json());
+    } catch {
+        set("copy-status", "Waiting for copy status…");
+        copyTimer = setTimeout(pollCopy, 2000);
+    }
+}
+
 async function refresh() {
     byId("refresh").disabled = true;
     try {
@@ -73,8 +108,8 @@ async function refresh() {
             set(feed, monitor.mount === "ready" ? age(monitor[feed], monitor.remote_time) : "Unavailable");
         }
         set("destination", destination);
-        set("copy-status", copy.message);
-        byId("copy").disabled = copy.running || monitor.mount !== "ready";
+        canCopy = monitor.mount === "ready";
+        updateCopy(copy);
     } catch {
         set("error", "The local dashboard is unreachable.");
         byId("copy").disabled = true;
@@ -92,8 +127,11 @@ byId("copy").onclick = async () => {
             headers: { "X-Dashboard-Token": token },
         });
         const state = await result.json();
-        set("copy-status", state.message || state.error);
-        if (!result.ok) byId("copy").disabled = false;
+        if (result.ok) updateCopy(state);
+        else {
+            set("copy-status", state.error);
+            byId("copy").disabled = false;
+        }
     } catch {
         set("copy-status", "Could not start the copy. Try again.");
         byId("copy").disabled = false;

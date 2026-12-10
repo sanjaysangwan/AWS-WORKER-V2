@@ -1,4 +1,4 @@
-const { execFile } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
 const { mkdir, readFile } = require("node:fs/promises");
 const { createServer } = require("node:http");
@@ -54,21 +54,62 @@ function errorText(error) {
     return String(error.stderr || error.message).trim().slice(-650);
 }
 
+function copyFiles() {
+    return new Promise((resolve, reject) => {
+        const child = spawn("rsync", [
+            "-rt", "--omit-dir-times", "--ignore-existing", "--partial-dir=.rsync-partial",
+            "--include=*/", "--include=*.parquet", "--exclude=*",
+            "--progress", "--out-format=Completed %n %b",
+            "-e", ["ssh", ...ssh].join(" "), remote + ":/mnt/kalshi/data/", destination + "/",
+        ], { timeout: 4 * 60 * 60 * 1000, env: { ...process.env, LC_ALL: "C" } });
+        let pending = "";
+        let errors = "";
+        function update(line) {
+            const completed = line.match(/^Completed (.+\.parquet) ([0-9,]+)$/);
+            if (completed) {
+                copy.files += 1;
+                copy.lastFile = completed[1];
+                copy.percent = null;
+                return;
+            }
+            const progress = line.match(/^\s*[0-9,]+\s+(\d{1,3})%/);
+            if (progress) copy.percent = Number(progress[1]);
+        }
+        child.stdout.setEncoding("utf8").on("data", chunk => {
+            const lines = (pending + chunk).split(/[\r\n]/);
+            pending = lines.pop();
+            for (const line of lines) update(line);
+        });
+        child.stderr.setEncoding("utf8").on("data", chunk => {
+            errors = (errors + chunk).slice(-650);
+        });
+        child.once("error", reject);
+        child.once("close", (code, signal) => {
+            update(pending);
+            if (code === 0) resolve();
+            else reject(new Error(errors.trim() || "rsync stopped: " + (signal || code)));
+        });
+    });
+}
+
 async function startCopy() {
-    copy = { running: true, message: "Copy in progress. Keep this Terminal window open." };
+    copy = { running: true, files: 0, percent: null, startedAt: Date.now(),
+        message: "Checking the Lightsail data disk…" };
     try {
         if ((await status()).mount !== "ready") {
             throw new Error("The Lightsail data disk is not mounted.");
         }
         await mkdir(destination, { recursive: true });
-        await run("rsync", [
-            "-rt", "--omit-dir-times", "--ignore-existing", "--partial-dir=.rsync-partial",
-            "--include=*/", "--include=*.parquet", "--exclude=*",
-            "-e", ["ssh", ...ssh].join(" "), remote + ":/mnt/kalshi/data/", destination + "/",
-        ], { timeout: 4 * 60 * 60 * 1000 });
-        copy = { running: false, message: "Copy complete. Existing local files were kept." };
+        copy.message = "Scanning and copying new files…";
+        await copyFiles();
+        const count = copy.files;
+        copy.message = count === 0 ? "Copy complete. No new files copied." :
+            "Copy complete. " + count.toLocaleString() + (count === 1 ? " file copied." : " files copied.");
     } catch (error) {
-        copy = { running: false, message: "Copy failed. " + errorText(error) };
+        copy.message = "Copy failed. " + errorText(error);
+    } finally {
+        copy.running = false;
+        copy.percent = null;
     }
 }
 
@@ -98,6 +139,8 @@ const server = createServer(async (request, response) => {
             monitor = { error: errorText(error) };
         }
         send(response, 200, { monitor, copy, destination });
+    } else if (request.method === "GET" && request.url === "/api/copy") {
+        send(response, 200, copy);
     } else if (request.method === "POST" && request.url === "/api/copy") {
         const received = Buffer.from(request.headers["x-dashboard-token"] || "");
         const expected = Buffer.from(token);
