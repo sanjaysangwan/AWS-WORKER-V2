@@ -56,3 +56,16 @@ The Kalshi account needs access to `BRTI`. Data is written to
 `brti/date=YYYY-MM-DD/` alongside the Kalshi datasets. Each row contains
 the index symbol, USD value, provider timestamp, and local receive time.
 Set `KALSHI_BRTI_ENABLED=0` to disable this connection.
+
+## Local dashboard
+
+From this checkout on your Mac, run `npm start` with Node.js 18 or newer,
+then open `http://127.0.0.1:8765`. The dashboard uses the
+`kalshi-collector` alias in your SSH config and needs `ssh` and `rsync`
+available locally, plus `rsync` on Lightsail. If your key has a passphrase,
+load it into your Mac's SSH agent before starting the dashboard.
+
+The dashboard shows recorder status, disk space, and recording freshness.
+**Copy new files** copies completed Parquet files over SSH to
+`~/Kalshi-Parquet-Backup`, keeping the dataset and date directories.
+Set `KALSHI_BACKUP_DIR` before starting to choose another local directory.

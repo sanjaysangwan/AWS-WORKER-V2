@@ -1,0 +1,7 @@
+{
+  "name": "kalshi-collector-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "start": "node dashboard/server.cjs" },
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalshi Collector</title>
+<style>
+:root { color-scheme: light; font: 16px/1.5 system-ui,sans-serif; color:#142f31; background:#edf3f0; }
+body { width:min(870px,calc(100% - 32px)); margin:48px auto; }
+h1 { font-size:clamp(2rem,7vw,3.5rem); letter-spacing:-.055em; margin:0; }
+h2 { margin:0 0 14px; font-size:1.15rem; }
+p { margin:.45rem 0; overflow-wrap:anywhere; }
+header { display:flex; align-items:end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
+section { background:#fff; border:1px solid #cddbd4; border-radius:14px; padding:22px; margin-top:16px; }
+table { width:100%; border-collapse:collapse; margin-top:16px; }
+th,td { text-align:left; padding:10px 4px; border-top:1px solid #e1eae5; }
+button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:9px 14px;
+  color:white; background:#14604f; cursor:pointer; }
+button:disabled { background:#62736d; cursor:default; }
+.muted { color:#48615d; }
+.problem { color:#9a381e; }
+</style>
+</head>
+<body>
+<header><div><h1>Kalshi Collector</h1><p class="muted">Lightsail via SSH · Updates every 30 seconds</p></div>
+<button id="refresh" type="button">Refresh</button></header>
+<main>
+<section>
+<h2>Collection status</h2>
+<p><strong>Recorder</strong> <span id="recorder">Connecting…</span></p>
+<p><strong>Data disk</strong> <span id="disk">Checking…</span></p>
+<p id="error" class="problem" role="status"></p>
+<table>
+<thead><tr><th scope="col">Dataset</th><th scope="col">Most recent file</th></tr></thead>
+<tbody>
+<tr><th scope="row">BRTI</th><td id="brti">—</td></tr>
+<tr><th scope="row">Best bid and offer</th><td id="bbo">—</td></tr>
+<tr><th scope="row">Trades</th><td id="trades">—</td></tr>
+<tr><th scope="row">Order book</th><td id="orderbook">—</td></tr>
+<tr><th scope="row">Market metadata</th><td id="markets">—</td></tr>
+</tbody></table>
+</section>
+<section>
+<h2>Local Parquet backup</h2>
+<p id="destination" class="muted"></p>
+<p id="copy-status" role="status"></p>
+<button id="copy" type="button" disabled>Copy new files</button>
+</section>
+</main>
+<script>
+const token = "__SESSION_TOKEN__";
+const byId = (id) => document.getElementById(id);
+const set = (id, value) => { byId(id).textContent = value; };
+const feeds = ["brti", "bbo", "trades", "orderbook", "markets"];
+
+function age(timestamp, now) {
+    if (!timestamp) return "No files in the last two UTC dates";
+    const seconds = Math.max(0, Math.floor(Number(now) - Number(timestamp)));
+    if (!Number.isFinite(seconds)) return "Unavailable";
+    if (seconds < 60) return seconds + "s ago";
+    if (seconds < 3600) return Math.floor(seconds / 60) + " min ago";
+    return Math.floor(seconds / 3600) + " hr " + Math.floor(seconds / 60) % 60 + " min ago";
+}
+
+async function refresh() {
+    byId("refresh").disabled = true;
+    try {
+        const { monitor, copy, destination } = await (await fetch("/api/status")).json();
+        set("recorder", monitor.service || "Unavailable");
+        set("disk", monitor.disk || "Unavailable");
+        set("error", monitor.error ? "SSH check failed. " + monitor.error : "");
+        for (const feed of feeds) {
+            set(feed, monitor.mount === "ready" ? age(monitor[feed], monitor.remote_time) : "Unavailable");
+        }
+        set("destination", destination);
+        set("copy-status", copy.message);
+        byId("copy").disabled = copy.running || monitor.mount !== "ready";
+    } catch {
+        set("error", "The local dashboard is unreachable.");
+        byId("copy").disabled = true;
+    } finally {
+        byId("refresh").disabled = false;
+    }
+}
+
+byId("refresh").onclick = refresh;
+byId("copy").onclick = async () => {
+    byId("copy").disabled = true;
+    try {
+        const result = await fetch("/api/copy", {
+            method: "POST",
+            headers: { "X-Dashboard-Token": token },
+        });
+        const state = await result.json();
+        set("copy-status", state.message || state.error);
+        if (!result.ok) byId("copy").disabled = false;
+    } catch {
+        set("copy-status", "Could not start the copy. Try again.");
+        byId("copy").disabled = false;
+    }
+};
+
+refresh();
+setInterval(() => {
+    if (!byId("refresh").disabled) refresh();
+}, 30000);
+</script>
+</body></html>
