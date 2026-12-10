@@ -5,8 +5,8 @@ Long-running recorder for Kalshi KXBTC15M markets, writing daily Parquet files.
 ## Setup on Lightsail
 
 ```bash
-git clone https://github.com/sanjaysangwan/AWS-WORKER-V2.git
-cd AWS-WORKER-V2
+git clone https://github.com/sanjaysangwan/Kalshi-Collector.git
+cd Kalshi-Collector
 python3 -m venv ~/venv
 source ~/venv/bin/activate
 pip install -r requirements.txt
@@ -47,3 +47,12 @@ Exchange timestamps and sequence numbers are null when the feed omits them.
 Use Python 3.12 to match GitHub Actions. Run the smoke tests with
 `python -m unittest discover -s tests -v`. Tests use a simulated WebSocket and real
 Parquet files and require no Kalshi credentials.
+
+## BRTI feed
+
+The recorder uses the existing Kalshi credentials on a separate WebSocket
+connection for the [CF Benchmarks value channel](https://docs.kalshi.com/websockets/cfbenchmarks-value).
+The Kalshi account needs access to `BRTI`. Data is written to
+`brti/date=YYYY-MM-DD/` alongside the Kalshi datasets. Each row contains
+the index symbol, USD value, provider timestamp, and local receive time.
+Set `KALSHI_BRTI_ENABLED=0` to disable this connection.
