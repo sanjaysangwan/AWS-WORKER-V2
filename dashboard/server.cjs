@@ -2,14 +2,13 @@ const { execFile } = require("node:child_process");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
 const { mkdir, readFile } = require("node:fs/promises");
 const { createServer } = require("node:http");
-const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
 const { promisify } = require("node:util");
 
 const run = promisify(execFile);
 const host = "127.0.0.1";
 const port = Number(process.env.PORT || 8765);
-const destination = resolve(process.env.KALSHI_BACKUP_DIR || join(homedir(), "Kalshi-Parquet-Backup"));
+const destination = resolve(process.env.KALSHI_BACKUP_DIR || join(__dirname, "..", "data"));
 const ssh = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"];
 const remote = "kalshi-collector";
 const token = randomBytes(32).toString("hex");
