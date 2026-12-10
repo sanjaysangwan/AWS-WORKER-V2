@@ -5,6 +5,7 @@ const { mkdir, readFile } = require("node:fs/promises");
 const { createServer } = require("node:http");
 const { join, resolve } = require("node:path");
 const { promisify } = require("node:util");
+const { createMonitor } = require("./monitor.cjs");
 
 const run = promisify(execFile);
 const host = "127.0.0.1";
@@ -24,6 +25,7 @@ const page = readFile(join(__dirname, "index.html"), "utf8");
 const statusCommand = `
 set -eu
 export LC_ALL=C
+printf 'remote_time=%s\\n' "$(date +%s)"
 printf 'service=%s\\n' "$(systemctl is-active kalshi-recorder.service || true)"
 if ! mountpoint -q /mnt/kalshi; then
     printf 'mount=missing\\n'
@@ -44,7 +46,6 @@ for feed in brti bbo trades orderbook markets; do
     )
     printf '%s=%s\\n' "$feed" "$latest"
 done
-printf 'remote_time=%s\\n' "$(date +%s)"
 `;
 
 let copy = { running: false, phase: "Ready", message: "Ready to copy completed Parquet files." };
@@ -60,6 +61,15 @@ async function status() {
 function errorText(error) {
     return String(error.stderr || error.message).trim().slice(-650);
 }
+
+const monitorCollector = createMonitor({
+    status,
+    errorText,
+    statePath: join(checkout, ".dashboard-history.json"),
+    sshCommand: command => run("ssh", [...ssh, remote, command], {
+        timeout: 20000, maxBuffer: 8 * 1024 * 1024,
+    }),
+});
 
 function copyFiles() {
     return new Promise((resolve, reject) => {
@@ -143,7 +153,7 @@ const server = createServer(async (request, response) => {
     } else if (request.method === "GET" && request.url === "/api/status") {
         let monitor;
         try {
-            monitor = await status();
+            monitor = await monitorCollector();
         } catch (error) {
             monitor = { error: errorText(error) };
         }

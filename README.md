@@ -70,3 +70,11 @@ The dashboard shows recorder status, disk space, and recording freshness.
 `Kalshi-Parquet-Backup/` inside this checkout, keeping the dataset and date directories.
 Git ignores the backup folder.
 Set `KALSHI_BACKUP_DIR` before starting to choose another local directory.
+
+The **Interruptions and errors** panel reads the Lightsail systemd journal
+over SSH. The first check looks back 24 hours. Later checks resume from the
+last successful journal check. It shows up to 50 events, flags BRTI, quote,
+and order-book files older than two minutes, and reports when SSH or journal
+access is unavailable. It can only use journal entries Lightsail still
+retains. The newest 1,000 journal entries are read per check. The dashboard
+stores check times and recent events in a Git-ignored file on your Mac.

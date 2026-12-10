@@ -19,6 +19,10 @@ button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:9px
 button:disabled { background:#62736d; cursor:default; }
 .muted { color:#48615d; }
 .problem { color:#9a381e; }
+#health-alerts { margin:10px 0; padding-left:22px; }
+#events { list-style:none; padding:0; max-height:24rem; overflow:auto; }
+#events li { padding:8px 0; border-bottom:1px solid #e1eae5; overflow-wrap:anywhere; }
+#events time { color:#48615d; font-size:.9rem; }
 progress { width:100%; height:12px; accent-color:#14604f; }
 .backup-heading { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
 .badge { font-size:.85rem; font-weight:700; background:#e5eee9; color:#215548;
@@ -36,6 +40,7 @@ progress { width:100%; height:12px; accent-color:#14604f; }
 <p><strong>Recorder</strong> <span id="recorder">Connecting…</span></p>
 <p><strong>Data disk</strong> <span id="disk">Checking…</span></p>
 <p id="error" class="problem" role="status"></p>
+<ul id="health-alerts" class="problem" aria-label="Current collector alerts"></ul>
 <table>
 <thead><tr><th scope="col">Dataset</th><th scope="col">Most recent file</th></tr></thead>
 <tbody>
@@ -45,6 +50,14 @@ progress { width:100%; height:12px; accent-color:#14604f; }
 <tr><th scope="row">Order book</th><td id="orderbook">—</td></tr>
 <tr><th scope="row">Market metadata</th><td id="markets">—</td></tr>
 </tbody></table>
+</section>
+<section>
+<h2>Interruptions and errors</h2>
+<p id="last-online" class="muted"></p>
+<p id="journal-coverage" class="muted"></p>
+<p id="history-warning" class="problem" role="status"></p>
+<p id="events-empty">Checking for recorded interruptions…</p>
+<ul id="events" aria-label="Recent collector events"></ul>
 </section>
 <section>
 <div class="backup-heading"><h2>Local Parquet backup</h2>
@@ -105,13 +118,39 @@ async function pollCopy() {
     }
 }
 
+function showMonitoring(monitor) {
+    byId("health-alerts").replaceChildren(...(monitor.alerts || []).map(alert => {
+        const item = document.createElement("li");
+        item.textContent = alert;
+        return item;
+    }));
+    const checked = monitor.lastOnline && new Date(monitor.lastOnline).toLocaleString();
+    set("last-online", checked ? "Last successful SSH check: " + checked : "No successful SSH check yet.");
+    const journalThrough = monitor.journalThrough && new Date(monitor.journalThrough * 1000).toLocaleString();
+    set("journal-coverage", journalThrough ? "Journal checked through: " + journalThrough : "");
+    const warnings = [monitor.journalWarning, monitor.historyWarning].filter(Boolean);
+    set("history-warning", warnings.join(" "));
+    const events = monitor.events || [];
+    set("events-empty", events.length ? "" :
+        (monitor.error || monitor.journalWarning || !journalThrough ?
+            "Journal history is unavailable." : "No interruptions or errors found in the journal entries checked."));
+    byId("events").replaceChildren(...events.map(event => {
+        const item = document.createElement("li");
+        const time = document.createElement("time");
+        time.textContent = new Date(event.time).toLocaleString();
+        item.append(time, " · " + event.type + " · " + event.message);
+        return item;
+    }));
+}
+
 async function refresh() {
     byId("refresh").disabled = true;
     try {
         const { monitor, copy, destination } = await (await fetch("/api/status")).json();
         set("recorder", monitor.service || "Unavailable");
         set("disk", monitor.disk || "Unavailable");
-        set("error", monitor.error ? "SSH check failed. " + monitor.error : "");
+        set("error", monitor.error ? "Status check failed. " + monitor.error : "");
+        showMonitoring(monitor);
         for (const feed of feeds) {
             set(feed, monitor.mount === "ready" ? age(monitor[feed], monitor.remote_time) : "Unavailable");
         }
