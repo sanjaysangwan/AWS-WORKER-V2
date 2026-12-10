@@ -20,6 +20,11 @@ button:disabled { background:#62736d; cursor:default; }
 .muted { color:#48615d; }
 .problem { color:#9a381e; }
 progress { width:100%; height:12px; accent-color:#14604f; }
+.backup-heading { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.badge { font-size:.85rem; font-weight:700; background:#e5eee9; color:#215548;
+  border-radius:999px; padding:3px 10px; }
+.badge[data-phase="Copying"] { background:#dcebf8; color:#164771; }
+.badge[data-phase="Failed"] { background:#f9e5df; color:#9a381e; }
 </style>
 </head>
 <body>
@@ -42,7 +47,8 @@ progress { width:100%; height:12px; accent-color:#14604f; }
 </tbody></table>
 </section>
 <section>
-<h2>Local Parquet backup</h2>
+<div class="backup-heading"><h2>Local Parquet backup</h2>
+<span id="backup-phase" class="badge" role="status">Connecting…</span></div>
 <p id="destination" class="muted"></p>
 <p id="copy-status" role="status"></p>
 <progress id="copy-progress" aria-label="Current file progress" max="100" hidden></progress>
@@ -69,6 +75,8 @@ let canCopy = false;
 let copyTimer;
 
 function updateCopy(copy) {
+    set("backup-phase", copy.phase);
+    byId("backup-phase").dataset.phase = copy.phase;
     set("copy-status", copy.message);
     const progress = byId("copy-progress");
     progress.hidden = !copy.running;

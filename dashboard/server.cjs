@@ -1,5 +1,6 @@
 const { execFile, spawn } = require("node:child_process");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
+const { readdirSync } = require("node:fs");
 const { mkdir, readFile } = require("node:fs/promises");
 const { createServer } = require("node:http");
 const { join, resolve } = require("node:path");
@@ -8,7 +9,13 @@ const { promisify } = require("node:util");
 const run = promisify(execFile);
 const host = "127.0.0.1";
 const port = Number(process.env.PORT || 8765);
-const destination = resolve(process.env.KALSHI_BACKUP_DIR || join(__dirname, "..", "data"));
+const checkout = resolve(__dirname, "..");
+const backupFolder = "Kalshi-Parquet-Backup";
+const existingBackup = readdirSync(checkout, { withFileTypes: true }).find(entry =>
+    entry.isDirectory() && entry.name.toLowerCase() === backupFolder.toLowerCase()
+);
+const destination = resolve(process.env.KALSHI_BACKUP_DIR ||
+    join(checkout, existingBackup?.name || backupFolder));
 const ssh = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"];
 const remote = "kalshi-collector";
 const token = randomBytes(32).toString("hex");
@@ -40,7 +47,7 @@ done
 printf 'remote_time=%s\\n' "$(date +%s)"
 `;
 
-let copy = { running: false, message: "Ready to copy completed Parquet files." };
+let copy = { running: false, phase: "Ready", message: "Ready to copy completed Parquet files." };
 
 async function status() {
     const { stdout } = await run("ssh", [...ssh, remote, statusCommand], { timeout: 20000 });
@@ -93,7 +100,7 @@ function copyFiles() {
 }
 
 async function startCopy() {
-    copy = { running: true, files: 0, percent: null, startedAt: Date.now(),
+    copy = { running: true, phase: "Copying", files: 0, percent: null, startedAt: Date.now(),
         message: "Checking the Lightsail data disk…" };
     try {
         if ((await status()).mount !== "ready") {
@@ -102,10 +109,12 @@ async function startCopy() {
         await mkdir(destination, { recursive: true });
         copy.message = "Scanning and copying new files…";
         await copyFiles();
+        copy.phase = "Complete";
         const count = copy.files;
         copy.message = count === 0 ? "Copy complete. No new files copied." :
             "Copy complete. " + count.toLocaleString() + (count === 1 ? " file copied." : " files copied.");
     } catch (error) {
+        copy.phase = "Failed";
         copy.message = "Copy failed. " + errorText(error);
     } finally {
         copy.running = false;

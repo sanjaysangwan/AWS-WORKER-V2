@@ -67,5 +67,6 @@ load it into your Mac's SSH agent before starting the dashboard.
 
 The dashboard shows recorder status, disk space, and recording freshness.
 **Copy new files** copies completed Parquet files over SSH to
-`data/` inside this checkout, keeping the dataset and date directories. Git ignores this folder.
+`Kalshi-Parquet-Backup/` inside this checkout, keeping the dataset and date directories.
+Git ignores the backup folder.
 Set `KALSHI_BACKUP_DIR` before starting to choose another local directory.
