@@ -78,3 +78,7 @@ and order-book files older than two minutes, and reports when SSH or journal
 access is unavailable. It can only use journal entries Lightsail still
 retains. The newest 1,000 journal entries are read per check. The dashboard
 stores check times and recent events in a Git-ignored file on your Mac.
+
+Use **Clear dashboard history** after setup or planned maintenance to start
+a new local history. This leaves the Lightsail journal and current health
+alerts intact and continues showing new incidents.

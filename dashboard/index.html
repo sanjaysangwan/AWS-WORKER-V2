@@ -19,6 +19,7 @@ button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:9px
 button:disabled { background:#62736d; cursor:default; }
 .muted { color:#48615d; }
 .problem { color:#9a381e; }
+#clear-history { background:#e5eee9; color:#215548; }
 #health-alerts { margin:10px 0; padding-left:22px; }
 #events { list-style:none; padding:0; max-height:24rem; overflow:auto; }
 #events li { padding:8px 0; border-bottom:1px solid #e1eae5; overflow-wrap:anywhere; }
@@ -53,6 +54,8 @@ progress { width:100%; height:12px; accent-color:#14604f; }
 </section>
 <section>
 <h2>Interruptions and errors</h2>
+<button id="clear-history" type="button" disabled>Clear dashboard history</button>
+<p id="history-baseline" class="muted"></p>
 <p id="last-online" class="muted"></p>
 <p id="journal-coverage" class="muted"></p>
 <p id="history-warning" class="problem" role="status"></p>
@@ -128,6 +131,9 @@ function showMonitoring(monitor) {
     set("last-online", checked ? "Last successful SSH check: " + checked : "No successful SSH check yet.");
     const journalThrough = monitor.journalThrough && new Date(monitor.journalThrough * 1000).toLocaleString();
     set("journal-coverage", journalThrough ? "Journal checked through: " + journalThrough : "");
+    const baseline = monitor.clearedThrough && new Date(monitor.clearedThrough).toLocaleString();
+    set("history-baseline", baseline ? "Showing events after " + baseline : "");
+    byId("clear-history").disabled = Boolean(monitor.error);
     const warnings = [monitor.journalWarning, monitor.historyWarning].filter(Boolean);
     set("history-warning", warnings.join(" "));
     const events = monitor.events || [];
@@ -164,6 +170,23 @@ async function refresh() {
         byId("refresh").disabled = false;
     }
 }
+
+byId("clear-history").onclick = async () => {
+    if (!window.confirm("Clear the dashboard history through the current check?")) return;
+    byId("clear-history").disabled = true;
+    try {
+        const result = await fetch("/api/history/clear", {
+            method: "POST",
+            headers: { "X-Dashboard-Token": token },
+        });
+        const monitor = await result.json();
+        if (!result.ok) throw new Error(monitor.error);
+        showMonitoring(monitor);
+    } catch (error) {
+        set("history-warning", "Could not clear history. " + error.message);
+        byId("clear-history").disabled = false;
+    }
+};
 
 byId("refresh").onclick = refresh;
 byId("copy").onclick = async () => {

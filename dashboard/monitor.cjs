@@ -42,7 +42,7 @@ function createMonitor({ status, sshCommand, statePath, errorText }) {
     let state;
     let pending;
 
-    async function sample() {
+    async function sample(clearHistory) {
         if (!state) {
             try {
                 state = JSON.parse(await readFile(statePath, "utf8"));
@@ -93,7 +93,9 @@ function createMonitor({ status, sshCommand, statePath, errorText }) {
                     if (/not seeing messages|insufficient permissions|permission denied|no journal files/i.test(stderr)) {
                         throw new Error("Your Lightsail SSH user cannot read the full service journal.");
                     }
-                    newEvents.push(...journalEvents(stdout));
+                    newEvents.push(...journalEvents(stdout).filter(event =>
+                        event.time > (state.clearedThrough || 0)
+                    ));
                     if (stdout.trim().split("\n").length >= journalLimit) {
                         observed("Journal", "Journal limit reached. Older entries in this interval may be missing.");
                     }
@@ -108,18 +110,31 @@ function createMonitor({ status, sshCommand, statePath, errorText }) {
 
         state.events = [...new Map([...state.events, ...newEvents].map(event => [event.id, event])).values()]
             .sort((first, second) => second.time - first.time).slice(0, historyLimit);
+        const previousState = state;
+        if (clearHistory) {
+            const remoteTime = Number(monitor.remote_time);
+            if (monitor.error || !Number.isSafeInteger(remoteTime) || remoteTime <= 0) {
+                throw new Error("Connect to Lightsail before clearing history.");
+            }
+            state = { ...state, events: [], clearedThrough: remoteTime * 1000 };
+        }
         try {
             await writeFile(statePath + ".tmp", JSON.stringify(state), { mode: 0o600 });
             await rename(statePath + ".tmp", statePath);
         } catch (error) {
             historyWarning = "Local history could not be saved. " + errorText(error);
+            if (clearHistory) {
+                state = previousState;
+                throw new Error(historyWarning);
+            }
         }
         return { ...monitor, alerts, events: state.events, lastOnline: state.lastOnline,
-            journalThrough: state.journalThrough, journalWarning, historyWarning };
+            journalThrough: state.journalThrough, clearedThrough: state.clearedThrough, journalWarning, historyWarning };
     }
 
-    return function check() {
-        pending ||= sample().finally(() => { pending = null; });
+    return function check(clearHistory = false) {
+        if (pending && clearHistory) return pending.then(() => check(true));
+        pending ||= sample(clearHistory).finally(() => { pending = null; });
         return pending;
     };
 }

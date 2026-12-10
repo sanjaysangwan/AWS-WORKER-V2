@@ -142,6 +142,12 @@ function send(response, code, body, type = "application/json") {
     response.end(type === "application/json" ? JSON.stringify(body) : body);
 }
 
+function validToken(request) {
+    const received = Buffer.from(request.headers["x-dashboard-token"] || "");
+    const expected = Buffer.from(token);
+    return received.length === expected.length && timingSafeEqual(received, expected);
+}
+
 const server = createServer(async (request, response) => {
     const authority = request.headers.host;
     if (![host + ":" + server.address().port, "localhost:" + server.address().port].includes(authority)) {
@@ -160,10 +166,18 @@ const server = createServer(async (request, response) => {
         send(response, 200, { monitor, copy, destination });
     } else if (request.method === "GET" && request.url === "/api/copy") {
         send(response, 200, copy);
+    } else if (request.method === "POST" && request.url === "/api/history/clear") {
+        if (!validToken(request)) {
+            send(response, 403, { error: "Reload the dashboard before clearing its history." });
+            return;
+        }
+        try {
+            send(response, 200, await monitorCollector(true));
+        } catch (error) {
+            send(response, 503, { error: errorText(error) });
+        }
     } else if (request.method === "POST" && request.url === "/api/copy") {
-        const received = Buffer.from(request.headers["x-dashboard-token"] || "");
-        const expected = Buffer.from(token);
-        if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+        if (!validToken(request)) {
             send(response, 403, { error: "Reload the dashboard before starting a copy." });
         } else if (copy.running) {
             send(response, 409, { error: "A copy is already running." });
