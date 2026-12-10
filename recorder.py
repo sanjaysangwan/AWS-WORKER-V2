@@ -14,6 +14,7 @@ import websockets
 from dotenv import load_dotenv
 from websockets.exceptions import WebSocketException
 
+import brti
 from auth import load_private_key, sign_headers
 from orderbook import Orderbook
 from writer import DailyParquetWriter
@@ -379,6 +380,8 @@ class Recorder:
                     group.create_task(self.flush_loop()),
                     group.create_task(self.connect(key, key_id)),
                 ]
+                if "brti" in self.writers:
+                    tasks.append(group.create_task(brti.record(self.writers["brti"], key, key_id)))
                 await stop.wait()
                 for task in tasks:
                     task.cancel()
@@ -398,6 +401,8 @@ def main():
     if not 0 < poll_interval or not 0 < flush_interval:
         raise ValueError("MARKET_POLL_SECONDS and FLUSH_SECONDS must be positive")
     recorder = Recorder(os.getenv("SERIES", "KXBTC15M"), writers, poll_interval, flush_interval)
+    if os.getenv("KALSHI_BRTI_ENABLED", "1") == "1":
+        writers["brti"] = DailyParquetWriter(data_dir, "brti", brti.SCHEMA)
     asyncio.run(recorder.run(key, key_id))
 
 
